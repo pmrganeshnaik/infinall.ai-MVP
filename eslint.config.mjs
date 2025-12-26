@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Large/generated assets we do not lint to keep runs fast
+    "python/**",
+    "launchly/**",
+    "launchsprout/**",
   ]),
 ]);
 

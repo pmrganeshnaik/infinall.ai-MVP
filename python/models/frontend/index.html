@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Content Agent</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 20px auto; padding: 0 20px; }
+        input, select, textarea { width: 100%; padding: 8px; margin: 5px 0 15px 0; box-sizing: border-box; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; margin: 5px; }
+        button:hover { background: #0056b3; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; }
+        .hidden { display: none; }
+        .status { padding: 10px; margin: 10px 0; background: #f0f0f0; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        img { max-width: 100%; margin: 10px 0; }
+        video { max-width: 100%; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <h1>AI Content Agent</h1>
+
+    <!-- Connection Status -->
+    <div class="section">
+        <h3>Platform Connections</h3>
+        <div id="wp-status" class="status">WordPress: <span id="wp-text">Checking...</span></div>
+        <button id="wp-connect-btn" class="hidden">Connect WordPress</button>
+        <button id="wp-disconnect-btn" class="hidden">Disconnect WordPress</button>
+        
+        <div id="yt-status" class="status">YouTube: <span id="yt-text">Checking...</span></div>
+        <button id="yt-connect-btn" class="hidden">Connect YouTube</button>
+        <button id="yt-disconnect-btn" class="hidden">Disconnect YouTube</button>
+    </div>
+
+    <!-- Content Form -->
+    <div id="form-section" class="section">
+        <h2>Generate Content</h2>
+        
+        <label>Topic (AI will decide everything else):</label>
+        <input type="text" id="topic_idea" placeholder="e.g., Best eco-friendly water bottles" required>
+
+        <label>User Tier:</label>
+        <select id="user_tier">
+            <option value="free">Free (with watermark)</option>
+            <option value="premium">Premium</option>
+        </select>
+
+        <button onclick="generateContent()">Generate Content (AI-Powered)</button>
+    </div>
+
+    <!-- Loading -->
+    <div id="loading-section" class="section hidden">
+        <h2>⏳ Generating content...</h2>
+        <p>AI is analyzing your topic and creating content. This may take 30-60 seconds...</p>
+    </div>
+
+    <!-- Results -->
+    <div id="results-section" class="section hidden">
+        <h2>✅ Content Generated!</h2>
+        <button onclick="resetForm()">Create New Content</button>
+        
+        <div id="publish-status"></div>
+        <div id="content-display"></div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+
+        // Check platform connections
+        async function checkConnections() {
+            try {
+                const wpRes = await fetch(`${API_BASE}/wordpress/status`, {credentials: 'include'});
+                const wpData = await wpRes.json();
+                
+                document.getElementById('wp-text').textContent = wpData.connected 
+                    ? `Connected (Blog ID: ${wpData.blog_id})` 
+                    : 'Not Connected';
+                
+                document.getElementById('wp-connect-btn').classList.toggle('hidden', wpData.connected);
+                document.getElementById('wp-disconnect-btn').classList.toggle('hidden', !wpData.connected);
+            } catch (e) {
+                document.getElementById('wp-text').textContent = 'Error checking status';
+            }
+
+            try {
+                const ytRes = await fetch(`${API_BASE}/youtube/status`, {credentials: 'include'});
+                const ytData = await ytRes.json();
+                
+                document.getElementById('yt-text').textContent = ytData.connected 
+                    ? 'Connected' 
+                    : 'Not Connected';
+                
+                document.getElementById('yt-connect-btn').classList.toggle('hidden', ytData.connected);
+                document.getElementById('yt-disconnect-btn').classList.toggle('hidden', !ytData.connected);
+            } catch (e) {
+                document.getElementById('yt-text').textContent = 'Error checking status';
+            }
+        }
+
+        // Connect/Disconnect handlers
+        document.getElementById('wp-connect-btn').onclick = () => window.location.href = `${API_BASE}/wordpress/connect`;
+        document.getElementById('wp-disconnect-btn').onclick = async () => {
+            await fetch(`${API_BASE}/wordpress/disconnect`, {credentials: 'include'});
+            checkConnections();
+        };
+
+        document.getElementById('yt-connect-btn').onclick = () => window.location.href = `${API_BASE}/youtube/connect`;
+        document.getElementById('yt-disconnect-btn').onclick = async () => {
+            await fetch(`${API_BASE}/youtube/disconnect`, {credentials: 'include'});
+            checkConnections();
+        };
+
+        // Generate content
+        async function generateContent() {
+            const payload = {
+                topic_idea: document.getElementById('topic_idea').value,
+                user_tier: document.getElementById('user_tier').value
+            };
+
+            document.getElementById('form-section').classList.add('hidden');
+            document.getElementById('loading-section').classList.remove('hidden');
+
+            try {
+                const response = await fetch(`${API_BASE}/submit-content-brief`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    credentials: 'include',
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.detail || 'Generation failed');
+                }
+
+                const result = await response.json();
+                displayResults(result);
+
+            } catch (error) {
+                alert('Error: ' + error.message);
+                document.getElementById('loading-section').classList.add('hidden');
+                document.getElementById('form-section').classList.remove('hidden');
+            }
+        }
+
+        // Display results
+        function displayResults(result) {
+            document.getElementById('loading-section').classList.add('hidden');
+            document.getElementById('results-section').classList.remove('hidden');
+
+            let publishHtml = '';
+            let contentHtml = '';
+
+            // WordPress publish status
+            if (result.wordpress?.publish_result?.post_url) {
+                publishHtml += `<div class="status success">
+                    ✅ Published to WordPress: 
+                    <a href="${result.wordpress.publish_result.post_url}" target="_blank">View Post</a>
+                </div>`;
+            }
+
+            // YouTube publish status
+            if (result.youtube?.publish_result?.video_url) {
+                publishHtml += `<div class="status success">
+                    ✅ Published to YouTube: 
+                    <a href="${result.youtube.publish_result.video_url}" target="_blank">Watch Video</a>
+                </div>`;
+            }
+
+            // Blog content
+            if (result.generated_content?.blog_post) {
+                contentHtml += '<h3>Blog Post:</h3>';
+                contentHtml += `<textarea readonly style="width:100%; height:300px; padding:10px;">${result.generated_content.blog_post}</textarea>`;
+            }
+
+            // Images
+            if (result.generated_content?.image_file_paths) {
+                contentHtml += '<h3>Generated Images:</h3>';
+                result.generated_content.image_file_paths.forEach(path => {
+                    contentHtml += `<img src="${API_BASE}/${path}" alt="Generated image">`;
+                });
+            }
+
+            // Video
+            if (result.generated_content?.video_file_path) {
+                contentHtml += '<h3>Generated Video:</h3>';
+                contentHtml += `<video controls>
+                    <source src="${API_BASE}/${result.generated_content.video_file_path}" type="video/mp4">
+                </video>`;
+                
+                if (result.generated_content?.video_thumbnail_path) {
+                    contentHtml += '<p>Thumbnail:</p>';
+                    contentHtml += `<img src="${API_BASE}/${result.generated_content.video_thumbnail_path}" alt="Video thumbnail">`;
+                }
+            }
+
+            // Keywords
+            if (result.research_data?.target_keywords) {
+                contentHtml += `<p><strong>Keywords:</strong> ${result.research_data.target_keywords.join(', ')}</p>`;
+            }
+
+            document.getElementById('publish-status').innerHTML = publishHtml;
+            document.getElementById('content-display').innerHTML = contentHtml;
+        }
+
+        // Reset form
+        function resetForm() {
+            document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('form-section').classList.remove('hidden');
+            document.getElementById('topic_idea').value = '';
+            checkConnections();
+        }
+
+        // Initialize
+        checkConnections();
+
+        // Handle OAuth callbacks
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('wp_connected') === 'true') {
+            alert('✅ WordPress connected successfully!');
+            window.history.replaceState({}, document.title, window.location.pathname);
+            checkConnections();
+        }
+        if (urlParams.get('yt_connected') === 'true') {
+            alert('✅ YouTube connected successfully!');
+            window.history.replaceState({}, document.title, window.location.pathname);
+            checkConnections();
+        }
+    </script>
+</body>
+</html>
